@@ -3,70 +3,79 @@ import time
 from matrix import matrix_power
 from collections import deque
 
-lock = threading.Lock()
-tasks: deque = deque()
+lock: threading.Lock = threading.Lock()
+output_lock: threading.Lock = threading.Lock()
+tasks: deque[tuple[int, float, int]] = deque()
 end: bool = False
+size: int = 20
+MOD: int = 10**9 + 7
 
-produced_outputs = []
+produced_outputs: list[float] = []
 
 def producer():
   global end, tasks, lock
-  for size in range(2, 100):
-    lock.acquire()
-    tasks.append((size, size / 100, size % 5))
-    lock.release()
+  for task in range(500):
+    with lock:
+      tasks.append((size, 5, task % 4 + 1))
+      tasks.append((size, 5, task % 4 + 1))
+      tasks.append((size, 5, task % 4 + 1))
+      tasks.append((size, 5, task % 4 + 1))
 
-  lock.acquire()
-  end = True
-  lock.release()
+  with lock:
+    end = True
 
 
 def consumer():
-  global end, tasks, produced_outputs, lock
-  elem_sum = 0
-  while not end or tasks:
-    lock.acquire()
-    if not tasks:
-      lock.release()
-      continue
-    size, value, power = tasks.popleft()
-    lock.release()
-    matrix = []
+  global end, tasks, produced_outputs, lock, output_lock
+  elem_sum: float = 0
+  while True:
+    with lock:
+      if end and not tasks:
+        break
+      if not tasks:
+        continue
+      size: int
+      value: float
+      power: int
+      size, value, power = tasks.popleft()
+
+    matrix: list[list[float]] = []
     for i in range(size):
-      row = []
+      row: list[float] = []
       for j in range(size):
         row.append(value ** (i + j))
       matrix.append(row)
 
-    result = matrix_power(matrix, power)
+    result: list[list[float]] = matrix_power(matrix, power)
     for row in result:
-      elem_sum += sum(row)
+      elem_sum += sum(row) % MOD
 
-  lock.acquire()
-  produced_outputs.append(elem_sum)
-  lock.release()
+  with output_lock:
+    produced_outputs.append(elem_sum)
 
-times = []
-for CONSUMERS in range(1, 9):
-  start = time.time()
-  producer_thread = threading.Thread(target=producer)
+
+times: list[float] = []
+for CONSUMERS in range(1, 10):
+  producer_thread: threading.Thread = threading.Thread(target=producer)
 
   print(f"\nRunning with {CONSUMERS} consumers:")
 
-  consumers = []
+  consumers: list[threading.Thread] = []
   for _ in range(CONSUMERS):
-    consumer_thread = threading.Thread(target=consumer)
+    consumer_thread: threading.Thread = threading.Thread(target=consumer)
     consumers.append(consumer_thread)
 
-  producer_thread.start()
-  for consumer_thread in consumers:
-    consumer_thread.start()
+  start: float = time.time()
+  with lock:
+    producer_thread.start()
+    for consumer_thread in consumers:
+      consumer_thread.start()
 
   producer_thread.join()
   for consumer_thread in consumers:
     consumer_thread.join()
 
-  end_time = time.time()
+  end_time: float = time.time()
   times.append(end_time - start)
   print(f"Total time taken: {end_time - start} seconds")
   print(f"Sum of all elements in produced matrices: {sum(produced_outputs)}")
